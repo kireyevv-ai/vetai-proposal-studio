@@ -52,7 +52,7 @@ def _new_app() -> AppTest:
 
 
 def _goto(at: AppTest, screen: str) -> AppTest:
-    at.radio[0].set_value(screen)
+    at.radio(key="nav_screen").set_value(screen)
     return at.run()
 
 
@@ -204,6 +204,48 @@ def test_brief_not_restored_when_never_saved(db_path: Path) -> None:
     assert not any(
         "Восстановлен последний сохранённый бриф" in value for value in _infos(second)
     )
+
+
+@pytest.mark.parametrize("saved", [False, True], ids=["unsaved", "saved"])
+def test_brief_fields_survive_screen_navigation(db_path: Path, saved: bool) -> None:
+    at = _new_app()
+    _fill_brief(at, [SERVICE_A, SERVICE_B])
+    if saved:
+        _click_label(at, "Сохранить бриф")
+    stored = brief_repository.get_latest_brief(db_path=db_path)
+    assert (stored is not None) is saved
+
+    for screen in ("Черновик", "Настройки", "Бриф"):
+        _goto(at, screen)
+        assert not at.exception
+
+    for key, value in BRIEF_FIELDS.items():
+        assert at.text_input(key=key).value == value
+    assert at.text_area(key="brief_task").value == BRIEF_TASK
+    assert at.multiselect(key="brief_services").value == [SERVICE_A, SERVICE_B]
+    assert at.number_input(key="brief_deadline_value").value == DEADLINE_VALUE
+    assert at.selectbox(key="brief_deadline_unit").value == DEADLINE_UNIT
+    assert brief_repository.get_latest_brief(db_path=db_path) == stored
+
+
+def test_brief_save_errors_follow_current_values(db_path: Path) -> None:
+    at = _new_app()
+    _fill_brief(at, [SERVICE_A])
+    at.text_input(key="brief_client").set_value("")
+    at.text_input(key="brief_budget").set_value("")
+    _click_label(at, "Сохранить бриф")
+    assert any("Бриф не сохранён" in message.value for message in at.error)
+    assert any("Заполните название клиента." in item.value for item in at.markdown)
+
+    at.text_input(key="brief_client").set_value(BRIEF_FIELDS["brief_client"]).run()
+    assert not any("Заполните название клиента." in item.value for item in at.markdown)
+    assert any("Укажите бюджет." in item.value for item in at.markdown)
+
+    at.text_input(key="brief_budget").set_value(BRIEF_FIELDS["brief_budget"]).run()
+    assert not at.error
+    assert not any("Укажите бюджет." in item.value for item in at.markdown)
+    generate = next(button for button in at.button if button.label == "Сгенерировать КП")
+    assert not generate.disabled
 
 
 # --- Сценарий 7: архивирование услуги и сохранность брифа (E) -------------

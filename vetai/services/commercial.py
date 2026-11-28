@@ -103,7 +103,7 @@ def render_price_section(data: CommercialData) -> str:
             "прайсе."
         )
     else:
-        lines.append(f"Итого: {format_price(data.total_kopeks)}.")
+        lines.append(f"Итого: {format_price(data.total_kopeks)}")
     return "\n".join(lines)
 
 

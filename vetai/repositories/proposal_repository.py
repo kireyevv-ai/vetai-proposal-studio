@@ -15,7 +15,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from vetai.db import connect
-from vetai.models import DraftSection, ProposalDraft
+from vetai.models import SOURCE_CODE, DraftSection, ProposalDraft
 
 
 def _now_iso() -> str:
@@ -120,12 +120,7 @@ def _build_draft(row: sqlite3.Row) -> ProposalDraft:
     body = _parse_body(row["body"])
     snapshot = _parse_json_object(row["commercial_snapshot"])
     sections = [
-        DraftSection(
-            key=str(item.get("key", "")),
-            title=str(item.get("title", "")),
-            text=str(item.get("text", "")),
-            source=str(item.get("source", "model")),
-        )
+        _read_section(item)
         for item in body.get("sections", [])
         if isinstance(item, dict)
     ]
@@ -141,6 +136,21 @@ def _build_draft(row: sqlite3.Row) -> ProposalDraft:
         warnings=list(body.get("warnings", [])),
         created_at=datetime.fromisoformat(row["created_at"]),
     )
+
+
+def _read_section(item: dict) -> DraftSection:
+    key = str(item.get("key", ""))
+    text = str(item.get("text", ""))
+    source = str(item.get("source", "model"))
+    # Исправляем лишнюю точку при чтении без перезаписи старой версии.
+    if (
+        key == "pricing"
+        and source == SOURCE_CODE
+        and text.endswith(" руб..")
+        and text.rsplit("\n", 1)[-1].startswith("Итого: ")
+    ):
+        text = text[:-1]
+    return DraftSection(key=key, title=str(item.get("title", "")), text=text, source=source)
 
 
 def _parse_body(raw: str) -> dict:

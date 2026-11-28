@@ -79,6 +79,10 @@ hr {
 [data-testid="stSidebar"] [role="radiogroup"] {
     gap: 0.05rem;
 }
+/* Свёрнутая панель находится за экраном и не должна получать Tab. */
+[data-testid="stSidebar"][data-collapsed="true"] {
+    visibility: hidden;
+}
 [data-testid="stSidebar"] [role="radiogroup"] label {
     padding: 0.15rem 0;
 }

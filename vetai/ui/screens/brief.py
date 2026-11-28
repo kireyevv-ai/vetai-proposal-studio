@@ -28,7 +28,7 @@ _STATE_KEYS = (
 
 
 def ensure_state() -> None:
-    """Один раз инициализировать поля формы, восстановив последний бриф.
+    """Восстановить последний бриф при входе и удерживать поля в сессии.
 
     Восстановление после перезапуска приложения (критерий G): значения берутся
     из базы, а не теряются. Услуги брифа **не фильтруются** по текущему прайсу,
@@ -39,6 +39,11 @@ def ensure_state() -> None:
     переинтерпретируются: показывается пометка и поля остаются пустыми (Часть Б).
     """
     if st.session_state.get("_brief_state_initialized"):
+        # Streamlit удаляет состояние виджетов, которых нет на текущем экране.
+        # Присваивание до рендера сохраняет значения между экранами сессии.
+        for key in (*_STATE_KEYS, "brief_deadline_value", "brief_deadline_unit"):
+            if key in st.session_state:
+                st.session_state[key] = st.session_state[key]
         return
 
     saved = brief_repository.get_latest_brief()
@@ -195,17 +200,17 @@ def render() -> None:
 
     if save_clicked:
         if errors:
-            st.session_state["brief_errors"] = errors
+            st.session_state["brief_save_failed"] = True
         else:
             brief_repository.save_brief(brief)
-            st.session_state["brief_errors"] = []
             st.session_state.pop("brief_restored_id", None)
             st.session_state["brief_save_flash"] = "Бриф сохранён."
 
-    persisted_errors = st.session_state.get("brief_errors")
-    if persisted_errors:
+    if not errors:
+        st.session_state.pop("brief_save_failed", None)
+    elif st.session_state.get("brief_save_failed"):
         st.error("Бриф не сохранён. Заполните обязательные поля:")
-        for error in persisted_errors:
+        for error in errors:
             st.write(f"- {error}")
 
     flash = st.session_state.pop("brief_save_flash", None)
@@ -224,7 +229,6 @@ def render() -> None:
 def _handle_generation(brief: Brief) -> None:
     """Сохранить бриф и запустить генерацию черновика КП (REQ-06, REQ-36)."""
     brief_id = brief_repository.save_brief(brief)
-    st.session_state["brief_errors"] = []
     st.session_state.pop("brief_restored_id", None)
 
     try:

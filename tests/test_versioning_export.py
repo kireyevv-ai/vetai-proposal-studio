@@ -29,6 +29,7 @@
 from __future__ import annotations
 
 import base64
+import json
 import re
 import zlib
 from pathlib import Path
@@ -434,6 +435,49 @@ def test_I_pdf_contains_edited_text_without_service_notes(db_path: Path) -> None
     # В верхней части PDF — оригинальный логотип (растровое изображение).
     if pdf.LOGO_PATH.exists():
         assert re.search(rb"/Subtype\s*/Image", raw)
+
+
+def test_pdf_total_has_a_single_period(db_path: Path) -> None:
+    service = "Учебная диагностика"
+    price_repository.add_price_item(service, 150025, db_path=db_path)
+    at = _new_app()
+    _generate(at, service)
+    draft = proposal_repository.get_latest_draft(db_path=db_path)
+    text = pdf_text(pdf.build_pdf(draft, BRIEF_CLIENT))
+
+    assert "Итого: 1 500,25 руб." in text
+    assert "Итого: 1 500,25 руб.." not in text
+
+
+@pytest.mark.parametrize("stored_total", ["500", "900"], ids=["valid", "wrong-total"])
+def test_legacy_price_total_export(db_path: Path, stored_total: str) -> None:
+    at = _new_app()
+    _generate(at)
+    draft = proposal_repository.get_latest_draft(db_path=db_path)
+    payload = proposal_repository.get_version_raw(draft.version_id, db_path=db_path)
+    body = json.loads(payload["body"])
+    price_section = next(
+        section for section in body["sections"] if section["key"] == "pricing"
+    )
+    price_lines = price_section["text"].splitlines()
+    price_lines[-1] = f"Итого: {stored_total} руб.."
+    price_section["text"] = "\n".join(price_lines)
+    legacy_body = json.dumps(body, ensure_ascii=False)
+    version_id, _ = proposal_repository.append_edited_version(
+        draft.proposal_id, legacy_body, payload["commercial_snapshot"], db_path=db_path
+    )
+
+    _goto(at, SCREEN_PREVIEW)
+    if stored_total == "500":
+        assert at.get("download_button")
+        legacy = proposal_repository.get_version(version_id, db_path=db_path)
+        text = pdf_text(pdf.build_pdf(legacy, BRIEF_CLIENT))
+        assert "Итого: 500 руб." in text
+        assert "Итого: 500 руб.." not in text
+    else:
+        assert any("Экспорт заблокирован" in error.value for error in at.error)
+        assert not at.get("download_button")
+    assert proposal_repository.get_version_raw(version_id, db_path=db_path)["body"] == legacy_body
 
 
 # --- J: сохранение без изменений не создаёт версию ---------------------------
